@@ -4341,7 +4341,17 @@ function coverDefender(d, dt) {
   const role = d.role;
   if (d.blowUntil && G.t < d.blowUntil) { steerTo(d, lerp(d.x, G.ballX, 0.3), d.y - 0.6, dt, 0.35, 0.6); return; }
   if (!role) { steerTo(d, d.homeX, d.homeY, dt, 0.5, 1); return; }
-  if (role.t === "man") { manTrail(d, role.r, dt, role.lev); return; }
+  if (role.t === "man") {
+    // his man stayed in to block (or is down): late in the down he finds work instead of standing there
+    const r = role.r, idle = !r || r.down || r.rc === "block" || r.state === "block";
+    if (idle && pmLate()) {
+      const t = pmPlaster(d), q = G.qb;
+      if (t) { const f = pmIntercept(d, t, 0.15, 0.7); steerTo(d, f.x, Math.max(f.y + 0.6, G.ballOn + 1.2), dt, 1, 0.3); if (!G.cv.owner.has(t)) G.cv.owner.set(t, d); }
+      else steerTo(d, clamp(q.x + q.vx * 0.3, 2, FW - 2), Math.max(G.ballOn + 2.5, Math.min(d.y, G.ballOn + 5)), dt, 1, 0.3);
+      return;
+    }
+    manTrail(d, role.r, dt, role.lev); return;
+  }
   if (role.job) { pmMove(d, dt); return; }
   steerTo(d, d.homeX, d.homeY, dt, 0.5, 1);
 }
@@ -4416,6 +4426,31 @@ function pmIntercept(d, r, lag, maxT = 0.9, fullTrust = false) {
   return { x: cx + vx * t, y: cy + vy * t, vx, vy };
 }
 
+// Late in a down (the QB has held it 2.2s+, or he's left the pocket) zone coverage turns into
+// "plaster": every underneath defender with no one in his area picks up the nearest receiver
+// nobody is on.
+function pmLate() {
+  const q = G.qb;
+  if (!q || G.carrier || G.thrown) return false;
+  return G.t > 2.2 || (q.state === "set" && Math.abs(q.x - G.ballX) > 4.8);
+}
+function pmPlaster(d) {
+  const los = G.ballOn;
+  let best = null, bd = 1e9;
+  G.off.forEach((r) => {
+    if (r.isOL || r === G.qb || r.down || r.rc === "block" || r.state === "block" || r.y - los > 22) return;
+    const dd = dist(d, r);
+    if (dd > 16) return;
+    // already has somebody close on him: leave him to that defender
+    const cover = G.def.reduce((m, o) => (o === d || o.down || o.eng ? m : Math.min(m, dist(o, r))), 1e9);
+    if (cover < 2.2) return;
+    const ow = G.cv.owner.get(r);
+    if (ow && ow !== d && dist(ow, r) < 4) return;
+    if (dd < bd) { bd = dd; best = r; }
+  });
+  return best;
+}
+
 // Is his shadow still worth staying with: still out there, and nobody else threatening his area?
 function pmShadowFree(d) {
   const sh = d.shadow, los = G.ballOn, role = d.role;
@@ -4449,6 +4484,8 @@ function famSnap() {
 function pmMove(d, dt) {
   const role = d.role, job = role.job, los = G.ballOn, bx = G.ballX;
   const lag = clamp(0.26 - (d.a.ZCV - 60) / 300, 0.05, 0.38);       // how quickly he recognises a route
+  const cv = G.cv;
+  let late = null;
   let L = role.land;
   // Cover 3's curl/flat player sits on the curl first and gives up the flat (that's the coverage's
   // trade-off): his spot is a little inside and deeper than a pure flat defender's
@@ -4530,6 +4567,18 @@ function pmMove(d, dt) {
       const sh = d.shadow, f = pmIntercept(d, sh, lag, 0.5);
       tx = clamp(f.x + inward(f.x) * 0.9, role.x0 - 4, role.x1 + 4);
       ty = clamp(f.y - 2.6, los + 5, los + 17);
+    } else if (pmLate() && (late = pmPlaster(d))) {
+      // the play's gone long (or he's out of the pocket) and nobody's in his zone: zones are over,
+      // plaster to the nearest open receiver and stay on him, between him and the quarterback
+      const f = pmIntercept(d, late, lag, 0.7), q = G.qb, dx = q.x - f.x, dy = q.y - f.y, Lq = Math.hypot(dx, dy) || 1;
+      tx = f.x + (dx / Lq) * 0.7;
+      ty = Math.max(f.y + (dy / Lq) * 0.7 + 0.6, los + 1.2);
+      if (!cv.owner.has(late)) cv.owner.set(late, d);
+    } else if (pmLate()) {
+      // nobody to cover at all: spy the quarterback, a few yards off the line, mirroring him
+      const q = G.qb;
+      tx = clamp(q.x + q.vx * 0.3, 2, FW - 2);
+      ty = Math.max(los + 2.5, Math.min(d.y, los + 5));
     } else {
       // empty area: sit at the landmark, lean toward the read key and the QB's eyes
       const S = G.N.side(role.side || G.N.strong);
