@@ -4493,9 +4493,20 @@ function pmIntercept(d, r, lag, maxT = 0.9, fullTrust = false) {
   const sp = topSpeed(d) * 0.92;
   const rx = cx - d.x, ry = cy - d.y;
   const a = vx * vx + vy * vy - sp * sp, b = 2 * (rx * vx + ry * vy), c = rx * rx + ry * ry;
+  // the first moment he can get there (the earliest meeting point, not the latest); if he can't
+  // catch him at all, lead him only as far as it takes to cover the distance between them
   let t;
-  if (Math.abs(a) < 1e-6) t = b < 0 ? -c / b : maxT;
-  else { const disc = b * b - 4 * a * c; t = disc < 0 ? maxT : Math.max((-b - Math.sqrt(disc)) / (2 * a), (-b + Math.sqrt(disc)) / (2 * a)); if (t < 0) t = maxT; }
+  const reach = Math.hypot(rx, ry) / sp;
+  if (Math.abs(a) < 1e-6) t = b < 0 ? -c / b : reach;
+  else {
+    const disc = b * b - 4 * a * c;
+    if (disc < 0) t = reach;
+    else {
+      const t1 = (-b - Math.sqrt(disc)) / (2 * a), t2 = (-b + Math.sqrt(disc)) / (2 * a);
+      const pos = [t1, t2].filter((v) => v > 0);
+      t = pos.length ? Math.min(...pos) : reach;
+    }
+  }
   const trust = fullTrust ? 1 : clamp(0.55 + (d.a.ZCV - 60) / 80, 0.4, 1);
   t = clamp(t, 0, maxT) * trust;
   return { x: cx + vx * t, y: cy + vy * t, vx, vy };
