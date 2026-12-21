@@ -9,7 +9,7 @@
  * upload the next time it checks. The new copy downloads in the background and
  * waits; the game shows "New version ready" and switches when the player taps it.
  */
-const VERSION = "b409d0a645d8";
+const VERSION = "b426f0b6f250";
 const APP = "fnf-app-" + VERSION;
 const FONTS = "fnf-fonts"; // kept across versions
 const SHELL = ["./", "index.html", "manifest.webmanifest", "icon-180.png", "icon-192.png", "icon-512.png"];
